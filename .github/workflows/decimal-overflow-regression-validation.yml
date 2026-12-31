@@ -1,0 +1,65 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements. See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership. The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License. You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: Small decimal overflow regression
+on:
+  push:
+    branches: [validate/small-decimal-overflow-followup]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libboost-dev
+      - name: Configure C++
+        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DARROW_BUILD_TESTS=ON -DARROW_COMPUTE=ON -DARROW_DEPENDENCY_SOURCE=BUNDLED -DARROW_BUILD_SHARED=ON -DARROW_BUILD_STATIC=OFF
+      - name: Build previous implementation with new regression tests
+        run: |
+          git show 1ed384318b05fc1479a675684bd947d3d0117a11:cpp/src/arrow/compute/kernels/scalar_cast_numeric.cc > cpp/src/arrow/compute/kernels/scalar_cast_numeric.cc
+          cmake --build build --target arrow-compute-scalar-cast-test -j 2
+      - name: Require reviewer regression to fail before the fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t bins < <(find build -type f -name arrow-compute-scalar-cast-test -executable)
+          test "${#bins[@]}" -eq 1
+          set +e
+          "${bins[0]}" --gtest_filter='Cast.SmallDecimalNegativeScaleToIntAllowOverflow' 2>&1 | tee before.log
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" -eq 1
+          grep -F '[  FAILED  ] Cast.SmallDecimalNegativeScaleToIntAllowOverflow' before.log
+      - name: Build corrected implementation
+        run: |
+          git restore -- cpp/src/arrow/compute/kernels/scalar_cast_numeric.cc
+          cmake --build build --target arrow-compute-scalar-cast-test -j 2
+      - name: Run all decimal-to-integer cast tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t bins < <(find build -type f -name arrow-compute-scalar-cast-test -executable)
+          test "${#bins[@]}" -eq 1
+          "${bins[0]}" --gtest_filter='Cast.*Decimal*Int*' 2>&1 | tee after.log
+          grep -F '[       OK ] Cast.SmallDecimalNegativeScaleToIntAllowOverflow' after.log
+          grep -F '[       OK ] Cast.SmallDecimalLargeNegativeScaleToIntAllowOverflow' after.log
+          grep -F '[       OK ] Cast.SmallDecimalNegativeScaleToInt' after.log
+          grep -F '[       OK ] Cast.SmallDecimalToWiderInt' after.log
