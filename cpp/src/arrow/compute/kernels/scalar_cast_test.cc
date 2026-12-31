@@ -608,6 +608,52 @@ TEST(Cast, SmallDecimalToWiderInt) {
                  CastOptions::Safe(int8()));
 }
 
+TEST(Cast, SmallDecimalNegativeScaleToInt) {
+  Decimal32Builder builder32(decimal32(9, -4));
+  ASSERT_OK(builder32.Append(Decimal32(999999999)));
+  ASSERT_OK(builder32.Append(Decimal32(-999999999)));
+  ASSERT_OK(builder32.AppendNull());
+  ASSERT_OK_AND_ASSIGN(auto values32, builder32.Finish());
+
+  Decimal64Builder builder64(decimal64(18, -2));
+  ASSERT_OK(builder64.Append(Decimal64(999999999999999999LL)));
+  ASSERT_OK_AND_ASSIGN(auto overflow64, builder64.Finish());
+
+  Decimal64Builder unsigned_builder(decimal64(18, -19));
+  ASSERT_OK(unsigned_builder.Append(Decimal64(1)));
+  ASSERT_OK(unsigned_builder.AppendNull());
+  ASSERT_OK_AND_ASSIGN(auto unsigned_values, unsigned_builder.Finish());
+
+  Decimal32Builder large_scale_builder(decimal32(9, -20));
+  ASSERT_OK(large_scale_builder.Append(Decimal32(1)));
+  ASSERT_OK_AND_ASSIGN(auto overflow_scale, large_scale_builder.Finish());
+  ASSERT_OK(large_scale_builder.Append(Decimal32(0)));
+  ASSERT_OK(large_scale_builder.AppendNull());
+  ASSERT_OK_AND_ASSIGN(auto zero_scale, large_scale_builder.Finish());
+
+  for (bool allow_decimal_truncate : {false, true}) {
+    auto options = CastOptions::Safe(int64());
+    options.allow_decimal_truncate = allow_decimal_truncate;
+    CheckCast(values32,
+              ArrayFromJSON(int64(), "[9999999990000, -9999999990000, null]"),
+              options);
+    CheckCastFails(overflow64, options);
+    CheckCastFails(unsigned_values, options);
+    CheckCastFails(overflow_scale, options);
+    CheckCast(zero_scale, ArrayFromJSON(int64(), "[0, null]"), options);
+
+    options.to_type = int32();
+    CheckCastFails(values32, options);
+
+    options.to_type = uint64();
+    CheckCast(unsigned_values, ArrayFromJSON(uint64(), "[10000000000000000000, null]"),
+              options);
+    CheckCastFails(values32, options);
+    CheckCastFails(overflow64, options);
+    CheckCastFails(overflow_scale, options);
+  }
+}
+
 TEST(Cast, Decimal128ToInt) {
   auto options = CastOptions::Safe(int64());
 

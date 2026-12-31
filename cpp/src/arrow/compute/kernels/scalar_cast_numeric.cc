@@ -368,6 +368,26 @@ struct DecimalToIntegerMixin {
   bool allow_int_overflow_;
 };
 
+struct CheckedUpscaleSmallDecimalToInteger : public DecimalToIntegerMixin {
+  using DecimalToIntegerMixin::DecimalToIntegerMixin;
+
+  template <typename OutValue, typename Arg0Value>
+  OutValue Call(KernelContext* ctx, Arg0Value val, Status* st) const {
+    // No nonzero coefficient multiplied by 10^20 fits in a 64-bit integer.
+    if (in_scale_ < -19) {
+      if (val.value() != 0) {
+        *st = Status::Invalid("Integer value out of bounds");
+      }
+      return OutValue{};
+    }
+
+    // Up to 19 decimal places times a signed 64-bit coefficient fits in Decimal128.
+    // Widen before rescaling so the subsequent bounds check sees the actual value.
+    const auto widened = Decimal128(val.value()).IncreaseScaleBy(-in_scale_);
+    return ToInteger<OutValue>(ctx, widened, st);
+  }
+};
+
 struct UnsafeUpscaleDecimalToInteger : public DecimalToIntegerMixin {
   using DecimalToIntegerMixin::DecimalToIntegerMixin;
 
@@ -411,6 +431,14 @@ struct CastFunctor<O, I,
 
     const auto& in_type_inst = checked_cast<const I&>(*batch[0].type());
     const auto in_scale = in_type_inst.scale();
+
+    if constexpr (std::is_same_v<I, Decimal32Type> || std::is_same_v<I, Decimal64Type>) {
+      if (in_scale < 0 && !options.allow_int_overflow) {
+        applicator::ScalarUnaryNotNullStateful<O, I, CheckedUpscaleSmallDecimalToInteger>
+            kernel(CheckedUpscaleSmallDecimalToInteger{in_scale, false});
+        return kernel.Exec(ctx, batch, out);
+      }
+    }
 
     if (options.allow_decimal_truncate) {
       if (in_scale < 0) {
