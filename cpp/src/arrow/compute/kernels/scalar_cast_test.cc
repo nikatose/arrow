@@ -634,8 +634,7 @@ TEST(Cast, SmallDecimalNegativeScaleToInt) {
   for (bool allow_decimal_truncate : {false, true}) {
     auto options = CastOptions::Safe(int64());
     options.allow_decimal_truncate = allow_decimal_truncate;
-    CheckCast(values32,
-              ArrayFromJSON(int64(), "[9999999990000, -9999999990000, null]"),
+    CheckCast(values32, ArrayFromJSON(int64(), "[9999999990000, -9999999990000, null]"),
               options);
     CheckCastFails(overflow64, options);
     CheckCastFails(unsigned_values, options);
