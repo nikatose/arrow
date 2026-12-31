@@ -368,13 +368,25 @@ struct DecimalToIntegerMixin {
   bool allow_int_overflow_;
 };
 
-struct CheckedUpscaleSmallDecimalToInteger : public DecimalToIntegerMixin {
+struct UpscaleSmallDecimalToInteger : public DecimalToIntegerMixin {
   using DecimalToIntegerMixin::DecimalToIntegerMixin;
 
   template <typename OutValue, typename Arg0Value>
   OutValue Call(KernelContext* ctx, Arg0Value val, Status* st) const {
     // No nonzero coefficient multiplied by 10^20 fits in a 64-bit integer.
     if (in_scale_ < -19) {
+      if (allow_int_overflow_) {
+        // Compute modulo 2^64 without overflowing the decimal's storage type.
+        // 10^64 is divisible by 2^64, including for narrower output types.
+        if (in_scale_ <= -64) {
+          return OutValue{};
+        }
+        uint64_t bits = val.low_bits();
+        for (int32_t scale = in_scale_; scale < 0; ++scale) {
+          bits *= 10;
+        }
+        return static_cast<OutValue>(bits);
+      }
       if (val.value() != 0) {
         *st = Status::Invalid("Integer value out of bounds");
       }
@@ -433,9 +445,9 @@ struct CastFunctor<O, I,
     const auto in_scale = in_type_inst.scale();
 
     if constexpr (std::is_same_v<I, Decimal32Type> || std::is_same_v<I, Decimal64Type>) {
-      if (in_scale < 0 && !options.allow_int_overflow) {
-        applicator::ScalarUnaryNotNullStateful<O, I, CheckedUpscaleSmallDecimalToInteger>
-            kernel(CheckedUpscaleSmallDecimalToInteger{in_scale, false});
+      if (in_scale < 0) {
+        applicator::ScalarUnaryNotNullStateful<O, I, UpscaleSmallDecimalToInteger>
+            kernel(UpscaleSmallDecimalToInteger{in_scale, options.allow_int_overflow});
         return kernel.Exec(ctx, batch, out);
       }
     }

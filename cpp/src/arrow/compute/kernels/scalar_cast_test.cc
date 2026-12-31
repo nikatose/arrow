@@ -653,6 +653,69 @@ TEST(Cast, SmallDecimalNegativeScaleToInt) {
   }
 }
 
+TEST(Cast, SmallDecimalNegativeScaleToIntAllowOverflow) {
+  Decimal32Builder builder32(decimal32(9, -4));
+  ASSERT_OK(builder32.Append(Decimal32(999999999)));
+  ASSERT_OK(builder32.Append(Decimal32(-999999999)));
+  ASSERT_OK(builder32.AppendNull());
+  ASSERT_OK_AND_ASSIGN(auto values32, builder32.Finish());
+  ASSERT_OK(values32->ValidateFull());
+
+  Decimal64Builder builder64(decimal64(18, -2));
+  ASSERT_OK(builder64.Append(Decimal64(999999999999999999LL)));
+  ASSERT_OK_AND_ASSIGN(auto overflow64, builder64.Finish());
+  ASSERT_OK(overflow64->ValidateFull());
+
+  auto options = CastOptions::Safe();
+  options.allow_int_overflow = true;
+  for (bool allow_decimal_truncate : {false, true}) {
+    options.allow_decimal_truncate = allow_decimal_truncate;
+    CheckCast(values32, ArrayFromJSON(int64(), "[9999999990000, -9999999990000, null]"),
+              options);
+    CheckCast(values32, ArrayFromJSON(int32(), "[1316124912, -1316124912, null]"),
+              options);
+    CheckCast(values32,
+              ArrayFromJSON(uint64(), "[9999999990000, 18446734073709561616, null]"),
+              options);
+    CheckCast(overflow64, ArrayFromJSON(int64(), "[7766279631452241820]"), options);
+  }
+}
+
+TEST(Cast, SmallDecimalLargeNegativeScaleToIntAllowOverflow) {
+  Decimal64Builder unsigned_builder(decimal64(18, -19));
+  ASSERT_OK(unsigned_builder.Append(Decimal64(1)));
+  ASSERT_OK(unsigned_builder.AppendNull());
+  ASSERT_OK_AND_ASSIGN(auto unsigned_values, unsigned_builder.Finish());
+  ASSERT_OK(unsigned_values->ValidateFull());
+
+  Decimal32Builder large_scale_builder(decimal32(9, -20));
+  ASSERT_OK(large_scale_builder.Append(Decimal32(1)));
+  ASSERT_OK(large_scale_builder.Append(Decimal32(-1)));
+  ASSERT_OK(large_scale_builder.Append(Decimal32(0)));
+  ASSERT_OK(large_scale_builder.AppendNull());
+  ASSERT_OK_AND_ASSIGN(auto large_scale, large_scale_builder.Finish());
+  ASSERT_OK(large_scale->ValidateFull());
+
+  Decimal32Builder wrap_to_zero_builder(decimal32(9, -64));
+  ASSERT_OK(wrap_to_zero_builder.Append(Decimal32(1)));
+  ASSERT_OK(wrap_to_zero_builder.Append(Decimal32(-1)));
+  ASSERT_OK(wrap_to_zero_builder.AppendNull());
+  ASSERT_OK_AND_ASSIGN(auto wrap_to_zero, wrap_to_zero_builder.Finish());
+  ASSERT_OK(wrap_to_zero->ValidateFull());
+
+  auto options = CastOptions::Safe();
+  options.allow_int_overflow = true;
+  for (bool allow_decimal_truncate : {false, true}) {
+    options.allow_decimal_truncate = allow_decimal_truncate;
+    CheckCast(unsigned_values, ArrayFromJSON(uint64(), "[10000000000000000000, null]"),
+              options);
+    CheckCast(large_scale,
+              ArrayFromJSON(int64(), "[7766279631452241920, -7766279631452241920, 0, null]"),
+              options);
+    CheckCast(wrap_to_zero, ArrayFromJSON(int64(), "[0, 0, null]"), options);
+  }
+}
+
 TEST(Cast, Decimal128ToInt) {
   auto options = CastOptions::Safe(int64());
 
