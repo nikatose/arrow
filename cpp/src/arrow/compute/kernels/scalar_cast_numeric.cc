@@ -446,8 +446,8 @@ struct CastFunctor<O, I,
 
     if constexpr (std::is_same_v<I, Decimal32Type> || std::is_same_v<I, Decimal64Type>) {
       if (in_scale < 0) {
-        applicator::ScalarUnaryNotNullStateful<O, I, UpscaleSmallDecimalToInteger>
-            kernel(UpscaleSmallDecimalToInteger{in_scale, options.allow_int_overflow});
+        applicator::ScalarUnaryNotNullStateful<O, I, UpscaleSmallDecimalToInteger> kernel(
+            UpscaleSmallDecimalToInteger{in_scale, options.allow_int_overflow});
         return kernel.Exec(ctx, batch, out);
       }
     }

@@ -709,9 +709,10 @@ TEST(Cast, SmallDecimalLargeNegativeScaleToIntAllowOverflow) {
     options.allow_decimal_truncate = allow_decimal_truncate;
     CheckCast(unsigned_values, ArrayFromJSON(uint64(), "[10000000000000000000, null]"),
               options);
-    CheckCast(large_scale,
-              ArrayFromJSON(int64(), "[7766279631452241920, -7766279631452241920, 0, null]"),
-              options);
+    CheckCast(
+        large_scale,
+        ArrayFromJSON(int64(), "[7766279631452241920, -7766279631452241920, 0, null]"),
+        options);
     CheckCast(wrap_to_zero, ArrayFromJSON(int64(), "[0, 0, null]"), options);
   }
 }
