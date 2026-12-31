@@ -1,0 +1,46 @@
+name: Small decimal negative scale regression
+on:
+  push:
+    branches: [validate/small-decimal-negative-scale-followup]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libboost-dev
+      - name: Configure C++
+        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DARROW_BUILD_TESTS=ON -DARROW_COMPUTE=ON -DARROW_DEPENDENCY_SOURCE=BUNDLED -DARROW_BUILD_SHARED=ON -DARROW_BUILD_STATIC=OFF
+      - name: Build with regression tests and original implementation
+        run: |
+          git show 0a1202c6d728d712aced71e9bc2c6bca41e54fb9:cpp/src/arrow/compute/kernels/scalar_cast_numeric.cc > cpp/src/arrow/compute/kernels/scalar_cast_numeric.cc
+          cmake --build build --target arrow-compute-scalar-cast-test -j 2
+      - name: Require regression test to fail before fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t bins < <(find build -type f -name arrow-compute-scalar-cast-test -executable)
+          test "${#bins[@]}" -eq 1
+          set +e
+          "${bins[0]}" --gtest_filter='Cast.SmallDecimalNegativeScaleToInt' 2>&1 | tee before.log
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" -eq 1
+          grep -F '[  FAILED  ] Cast.SmallDecimalNegativeScaleToInt' before.log
+      - name: Build corrected implementation
+        run: |
+          git restore -- cpp/src/arrow/compute/kernels/scalar_cast_numeric.cc
+          cmake --build build --target arrow-compute-scalar-cast-test -j 2
+      - name: Run decimal cast regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t bins < <(find build -type f -name arrow-compute-scalar-cast-test -executable)
+          test "${#bins[@]}" -eq 1
+          "${bins[0]}" --gtest_filter='Cast.*Decimal*Int*' 2>&1 | tee after.log
+          grep -F '[       OK ] Cast.SmallDecimalNegativeScaleToInt' after.log
+          grep -F '[       OK ] Cast.SmallDecimalToWiderInt' after.log
